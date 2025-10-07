@@ -10,6 +10,13 @@
 
 #include <freertos/task.h>
 
+/* Check if a macro taskVALID_CORE_ID is defined */
+#if not defined(taskVALID_CORE_ID)
+/* Check if core value is valid */
+#define taskVALID_CORE_ID( xCoreID ) ( ( BaseType_t ) ( ( 0 <= xCoreID ) && ( xCoreID < configNUM_CORES ) ) )
+#endif
+
+
 namespace RTOS::Tasks {
 
 // Interface for Task objects, useful when using pointers
@@ -46,8 +53,7 @@ class ITask {
    * @param running_core Core where the task will run (0 or 1)
    * @return true Task created.
    */
-  virtual bool create(const char* name, TaskFunction_t function, uint8_t priority,
-    void* parameters = nullptr, uint8_t running_core = ARDUINO_RUNNING_CORE) = 0;
+  virtual bool create(const char* name, uint8_t priority, uint8_t running_core = ARDUINO_RUNNING_CORE) = 0;
 
   /**
    * @brief Check if the task is created.
@@ -353,13 +359,12 @@ class Task : public ITask {
       , _stack_min(0xffffffff)
       , _stack_max(0) {}
 
-  Task(const char* name, TaskFunction_t function, uint8_t priority, void* parameters = nullptr,
-    uint8_t running_core = ARDUINO_RUNNING_CORE, bool create = false)
+  Task(const char* name, uint8_t priority, uint8_t running_core = ARDUINO_RUNNING_CORE, bool create = false)
       : _policy()
       , _stack_used(0)
       , _stack_min(0xffffffff)
       , _stack_max(0) {
-    if (!_policy.setup(name, function, priority, parameters, running_core)) {
+    if (!_policy.setup(name, routeTask, priority, this, running_core)) {
       return;
     }
 
@@ -396,9 +401,8 @@ class Task : public ITask {
    * @param running_core Core where the task will run (0 or 1)
    * @return true Task created.
    */
-  bool create(const char* name, TaskFunction_t function, uint8_t priority,
-    void* parameters = nullptr, uint8_t running_core = ARDUINO_RUNNING_CORE) {
-    if (!_policy.setup(name, function, priority, parameters, running_core)) {
+  bool create(const char* name, uint8_t priority, uint8_t running_core = ARDUINO_RUNNING_CORE) {
+    if (!_policy.setup(name, routeTask, priority, this, running_core)) {
       return false;
     }
 
@@ -666,11 +670,25 @@ class Task : public ITask {
    */
   explicit operator bool() const { return isCreated(); }
 
+  protected:
+  // Derived class must implement this method
+  virtual void executeTask(void)
+  {
+    // Default implementation does nothing
+    for (;;) {
+      vTaskDelay(portMAX_DELAY);
+    }
+  }
+
   private:
   Policy _policy;
   uint32_t _stack_used;
   uint32_t _stack_min;
   uint32_t _stack_max;
+
+  static void routeTask(void* apThis) {
+    reinterpret_cast<Task*>(apThis)->executeTask();
+  }
 };
 }; // namespace Internal
 
